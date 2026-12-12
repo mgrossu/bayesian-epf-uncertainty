@@ -1,0 +1,27 @@
+\begin{tabular}{llrrrrrrr}
+\toprule
+Model & Layer & Cov.\ 80\% & Cov.\ 95\% & Width 80\% & Width 95\% & LPS & RMSE & MAE \\
+\midrule
+top2 & 1 point &  &  &  &  &  & 13.86 & 9.06 \\
+top2 & 2 plug-in & 78.9 & 89.2 & 28.05 & 42.91 & -4.042 &  &  \\
+top2 & 3 posterior pred. & 79.8 & 90.1 & 28.56 & 43.94 & -3.994 &  &  \\
+\addlinespace
+top4 & 1 point &  &  &  &  &  & 10.66 & 6.81 \\
+top4 & 2 plug-in & 77.5 & 89.7 & 19.51 & 29.84 & -3.751 &  &  \\
+top4 & 3 posterior pred. & 79.1 & 90.4 & 20.18 & 31.05 & -3.653 &  &  \\
+\addlinespace
+top7$^*$ & 1 point &  &  &  &  &  & 10.94 & 6.96 \\
+top7$^*$ & 2 plug-in & 75.9 & 88.5 & 19.13 & 29.25 & -3.820 &  &  \\
+top7$^*$ & 3 posterior pred. & 78.9 & 90.6 & 20.20 & 31.07 & -3.677 &  &  \\
+\addlinespace
+top11 & 1 point &  &  &  &  &  & 11.30 & 7.20 \\
+top11 & 2 plug-in & 72.9 & 86.7 & 18.13 & 27.72 & -3.915 &  &  \\
+top11 & 3 posterior pred. & 75.9 & 90.4 & 19.81 & 30.48 & -3.701 &  &  \\
+\addlinespace
+mixture & 4 BMA, $\eta=1$ & 79.1 & 90.4 & 20.18 & 31.05 & -3.653 & 10.66 & 6.81 \\
+mixture & 4 BMA, $\eta=0.5$ & 79.1 & 90.4 & 20.18 & 31.06 & -3.653 & 10.66 & 6.81 \\
+mixture & 4 BMA, $\eta=0.25$ & 79.1 & 90.1 & 20.31 & 31.32 & -3.647 & 10.67 & 6.79 \\
+mixture & 4 BMA, $\eta=0.1$ & 80.5 & 90.6 & 21.18 & 33.20 & -3.618 & 10.67 & 6.73 \\
+mixture & 4 BMA, $\eta=0$ & 85.8 & 92.4 & 24.23 & 38.45 & -3.616 & 10.90 & 6.85 \\
+\bottomrule
+\end{tabular}

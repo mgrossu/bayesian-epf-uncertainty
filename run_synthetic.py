@@ -11,9 +11,8 @@ illustrate the theory (generating process, PPD cases, posterior vs. PPD, effect 
 """
 import argparse, os
 import numpy as np
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from epf_style import TEXTWIDTH, save
 from scipy.stats import t as student_t, norm, invgamma
 
 from epf_synth import generate, COMPONENTS
@@ -38,7 +37,7 @@ colors = ["tab:blue", "tab:red", "tab:green"]
 
 
 def savefig(name):
-    plt.tight_layout(); plt.savefig(out(name), dpi=150); plt.close()
+    save(out(name))
 
 
 D = generate(n=args.n, seed=args.seed)
@@ -51,16 +50,16 @@ print(f"synthetic data: n={n}, seed={args.seed}; train+validation 0..{n_tv-1}, "
       f"test {n_tv}..{n-1} (unseen)")
 
 # ---------------------------------------------------- generating process
-fig, ax = plt.subplots(2, 1, figsize=(10, 6.5), sharex=True)
+fig, ax = plt.subplots(2, 1, figsize=(TEXTWIDTH, 4.8), sharex=True)
 ax[0].stackplot(t, W.T, colors=colors, alpha=0.7,
-                labels=[f"{c['name']} (sigma={c['sigma']})" for c in COMPONENTS])
-ax[0].axvline(n_tv, color="k", ls="--"); ax[0].text(n_tv + 5, 0.05, "test", fontsize=9)
-ax[0].set_ylabel("generating weight"); ax[0].legend(loc="upper right", fontsize=8)
-ax[0].set_title("Generating mixture weights shift over time")
+                labels=[f"{c['name']} ($\\sigma$={c['sigma']})" for c in COMPONENTS])
+ax[0].axvline(n_tv, color="k", ls="--"); ax[0].text(n_tv + 8, 0.06, "test", fontsize=9)
+ax[0].set_ylabel("generating weight"); ax[0].set_ylim(0, 1)
+ax[0].legend(ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.0), columnspacing=1.0)
 for m in range(K):
-    ax[1].plot(t[z == m], y[z == m], ".", color=colors[m], ms=3)
+    ax[1].plot(t[z == m], y[z == m], ".", color=colors[m], ms=2.5)
 ax[1].axvline(n_tv, color="k", ls="--")
-ax[1].set_ylabel("y (coloured by active component)"); ax[1].set_xlabel("time step")
+ax[1].set_ylabel("$y$ (colour: active component)"); ax[1].set_xlabel("time step")
 savefig("fig_generating_process.png")
 
 # --------------------------------------------------- shared pipeline
@@ -71,13 +70,13 @@ win = WINDOWS[BEST_W]
 stb, test_s = r["studies"][BEST_W], r["test_s"]
 
 # ------------------------------------ effect of eta on the weights (test)
-fig, ax = plt.subplots(len(ETAS) + 1, 1, figsize=(10, 2 * (len(ETAS) + 1) + 1), sharex=True)
+fig, ax = plt.subplots(len(ETAS) + 1, 1, figsize=(TEXTWIDTH, 1.1 * (len(ETAS) + 1) + 0.9), sharex=True)
 for i, e in enumerate(ETAS):
     ax[i].stackplot(t[test_s], np.exp(mixture_logw(stb, e)).T, colors=colors, alpha=0.7)
-    ax[i].set_ylabel(f"eta = {e}")
+    ax[i].set_ylabel(rf"$\eta={e:g}$", fontsize=9); ax[i].set_ylim(0, 1); ax[i].set_yticks([0, 1])
 ax[-1].stackplot(t[test_s], W[test_s].T, colors=colors, alpha=0.7)
-ax[-1].set_ylabel("generating"); ax[-1].set_xlabel("time step")
-ax[0].set_title(f"BMA weights for different inverse temperatures ({BEST_W}, test period)")
+ax[-1].set_ylabel("generating", fontsize=9); ax[-1].set_ylim(0, 1); ax[-1].set_yticks([0, 1])
+ax[-1].set_xlabel("time step")
 savefig("fig_eta_weights.png")
 
 # --------------------------------------------------------- PPD cases
@@ -87,16 +86,19 @@ i_low = int(np.argmax(W[test_s, 0])); i_high = int(np.argmax(W[test_s, 1])); i_m
 cases = [(i_low, "low-noise period (M1 generates most)"),
          (i_mix, f"most mixed weights (eta={BEST_ETA})"),
          (i_high, "high-noise period (M2 generates most)")]
-fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+fig, axes = plt.subplots(3, 1, figsize=(TEXTWIDTH, 6.6))
 for ax_, (i, ttl) in zip(axes, cases):
     comps, w, s = stb["comps"][i], Wm[i], test_s[i]
     g = np.linspace(min(c.ppf(0.001) for c in comps), max(c.ppf(0.999) for c in comps), 800)
     for m in range(K):
-        ax_.plot(g, comps[m].pdf(g), color=colors[m], lw=1, alpha=0.8, label=f"{names[m]} PPD (w={w[m]:.2f})")
+        ax_.plot(g, comps[m].pdf(g), color=colors[m], lw=1.2, alpha=0.85, label=f"{names[m]} PPD")
     ax_.plot(g, sum(wi * c.pdf(g) for wi, c in zip(w, comps)), "k", lw=2.2, label="mixture PPD")
-    ax_.plot(g, stb["plugs"][i][SEL].pdf(g), "k--", lw=1, label=f"plug-in Gaussian ({names[SEL]})")
-    ax_.axvline(y[s], color="purple", ls=":", label="observed")
-    ax_.set_title(f"t={s}: {ttl}", fontsize=9); ax_.legend(fontsize=7)
+    ax_.plot(g, stb["plugs"][i][SEL].pdf(g), "k--", lw=1.2, label=f"plug-in Gaussian ({names[SEL]})")
+    ax_.axvline(y[s], color="purple", ls=":", lw=1.5, label="observed")
+    ax_.set_title(f"$t={s}$: {ttl}\nweights " + "/".join(f"{v:.2f}" for v in w), loc="left", fontsize=9)
+    ax_.set_ylabel("density")
+axes[-1].set_xlabel("$y$")
+fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper center", ncol=3)
 savefig("fig_ppd_cases.png")
 
 # ------------------------------------- posterior vs. PPD, theory overlays
@@ -119,25 +121,26 @@ sig2 = invgamma(a_n, scale=b_n).rvs(size=nd, random_state=rng)
 Lc = np.linalg.cholesky(V)
 beta = fit["mu"] + np.sqrt(sig2)[:, None] * (rng.normal(size=(nd, p_)) @ Lc.T)
 
-fig, ax = plt.subplots(1, 3, figsize=(15, 4))
+fig, ax = plt.subplots(3, 1, figsize=(TEXTWIDTH, 6.4))
 g = np.linspace(beta[:, 1].min(), beta[:, 1].max(), 400)
 ax[0].hist(beta[:, 1], bins=60, density=True, alpha=0.5, color="steelblue", label="samples")
 ax[0].plot(g, student_t(df=2 * a_n, loc=fit["mu"][1], scale=np.sqrt(b_n / a_n * V[1, 1])).pdf(g),
-           "k", lw=2, label="theory: Student-t")
+           "k", lw=2, label="theory: Student-$t$")
 ax[0].axvline(COMPONENTS[1]["beta"], color="red", ls="--", label="M2 generating slope")
-ax[0].set_title("Posterior of the slope (M2)"); ax[0].legend(fontsize=8)
+ax[0].set_title("Posterior of the slope (M2)", loc="left"); ax[0].legend(fontsize=8)
 g = np.linspace(sig2.min(), np.percentile(sig2, 99.9), 400)
 ax[1].hist(sig2, bins=np.linspace(g[0], g[-1], 60), density=True, alpha=0.5, color="seagreen", label="samples")
 ax[1].plot(g, invgamma(a_n, scale=b_n).pdf(g), "k", lw=2, label="theory: Inv-Gamma")
-ax[1].axvline(COMPONENTS[1]["sigma"] ** 2, color="red", ls="--", label="M2 generating sigma^2")
-ax[1].set_title("Posterior of the noise variance (M2)\nshares M1/M2/M3 in window: "
-                + "/".join(f"{v:.2f}" for v in shares), fontsize=10); ax[1].legend(fontsize=7)
+ax[1].axvline(COMPONENTS[1]["sigma"] ** 2, color="red", ls="--", label=r"M2 generating $\sigma^2$")
+ax[1].set_title("Posterior of the noise variance (M2); window shares M1/M2/M3: "
+                + "/".join(f"{v:.2f}" for v in shares), loc="left", fontsize=9); ax[1].legend(fontsize=8)
 mean_post = student_t(df=2 * a_n, loc=xs_ @ fit["mu"], scale=np.sqrt(b_n / a_n * (xs_ @ V @ xs_)))
 ppd, _, _ = predictive(fit, xs_)
 g = np.linspace(ppd.ppf(0.001), ppd.ppf(0.999), 600)
-ax[2].plot(g, mean_post.pdf(g), color="steelblue", lw=2, label="posterior of the mean x*'beta")
-ax[2].plot(g, ppd.pdf(g), "k", lw=2, label="PPD of y* (adds noise)")
-ax[2].axvline(y[s], color="purple", ls=":", label="observed")
-ax[2].set_title("Posterior of the mean (a point estimate) vs. PPD"); ax[2].legend(fontsize=8)
+ax[2].plot(g, mean_post.pdf(g), color="steelblue", lw=2, label=r"posterior of the mean $x_*^\top\beta$")
+ax[2].plot(g, ppd.pdf(g), "k", lw=2, label=r"PPD of $y_*$ (adds noise)")
+ax[2].axvline(y[s], color="purple", ls=":", lw=1.5, label="observed")
+ax[2].set_title("Posterior of the mean (a point estimate) vs. PPD", loc="left"); ax[2].legend(fontsize=8)
+for a_ in ax: a_.set_ylabel("density")
 savefig("fig_posterior_vs_ppd.png")
 print(f"\nAll synthetic outputs are in ./{args.outdir}/")

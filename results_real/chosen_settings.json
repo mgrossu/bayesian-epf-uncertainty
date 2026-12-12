@@ -12,6 +12,7 @@
     "top7",
     "top11"
   ],
+  "lam0": 0.01,
   "hour": 18,
   "selector": "lasso",
   "order": [

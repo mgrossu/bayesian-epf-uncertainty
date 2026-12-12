@@ -12,9 +12,8 @@ Feature ranking uses train+validation only (the test part is never touched).
 import argparse, json, os
 import numpy as np
 import pandas as pd
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from epf_style import TEXTWIDTH, save
 
 from epf_data import load_hour, split_point, FEATURES
 from epf_select import rank_lasso, rank_omp, nested_models
@@ -34,6 +33,7 @@ ap.add_argument("--hour", type=int, default=18)
 ap.add_argument("--selector", choices=["lasso", "omp"], default="lasso")
 ap.add_argument("--sizes", default="2,4,7,11", help="feature counts of the candidate models")
 ap.add_argument("--outdir", default="results_real")
+ap.add_argument("--lam0", type=float, default=0.01, help="prior precision scale (prior sd = 1/sqrt(lam0) sigma)")
 args = ap.parse_args()
 SIZES = tuple(int(v) for v in args.sizes.split(","))
 os.makedirs(args.outdir, exist_ok=True)
@@ -56,27 +56,36 @@ for k, o in orders.items():
 order = orders[args.selector]
 
 # ------------------------------------------- model-size curve (validation)
-st = run_origin(X, y, nested_models(order, range(1, p + 1)), 364, list(range(BURN_IN, n_tv)))
+st = run_origin(X, y, nested_models(order, range(1, p + 1)), 364, list(range(BURN_IN, n_tv)), lam0=args.lam0)
 curve = pd.DataFrame({"k": range(1, p + 1), "lps": st["logpdf"].mean(axis=0),
                       "feature_added": [FEATURES[j] for j in order]})
 curve.to_csv(out("validation_size_curve.csv"), index=False)
 print("\nmodel size curve (single-model PPD, validation LPS, window 364):")
 print(curve.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
-plt.figure(figsize=(7, 4))
-plt.plot(curve["k"], curve["lps"], "o-")
+fig, ax_c = plt.subplots(figsize=(TEXTWIDTH, 3.2))
+ax_c.plot(curve["k"], curve["lps"], "o-")
 for k_ in SIZES:
-    plt.axvline(k_, color="gray", ls=":", lw=1)
-plt.xlabel("number of features k (ranked by " + args.selector + ")")
-plt.ylabel("validation log predictive score")
-plt.title("Model size curve (dotted = candidate model sizes)")
-plt.tight_layout(); plt.savefig(out("fig_model_size_curve.png"), dpi=150); plt.close()
+    ax_c.axvline(k_, color="gray", ls=":", lw=1)
+ax_c.set_xticks(range(1, p + 1))
+ax_c.set_xlabel("number of features $k$ (ranked by " + args.selector + ")")
+ax_c.set_ylabel("validation log predictive score")
+save(out("fig_model_size_curve.png"))
+
+# price series and the chronological split
+fig, ax_p = plt.subplots(figsize=(TEXTWIDTH, 2.6))
+ax_p.plot(df.index[:n_tv], y[:n_tv], lw=0.7, color="tab:blue", label="training + validation (80%)")
+ax_p.plot(df.index[n_tv:], y[n_tv:], lw=0.7, color="tab:red", label="test (20%)")
+ax_p.axvline(df.index[n_tv], color="k", ls="--", lw=1)
+ax_p.set_ylabel(f"price, hour {args.hour} (EUR/MWh)")
+ax_p.legend(loc="upper right")
+save(out("fig_price_series.png"))
 
 # ----------------------------------------------------- shared pipeline
 model_cols = nested_models(order, SIZES)
 names = [f"top{k}" for k in SIZES]
 r = run_pipeline(X, y, df.index, model_cols, names, n_tv, BURN_IN, WINDOWS, ETAS, LEVELS,
-                 args.outdir, title=f"Hour {args.hour},", unit="EUR/MWh")
+                 args.outdir, title=f"Hour {args.hour},", unit="EUR/MWh", lam0=args.lam0)
 
 chosen = json.load(open(out("chosen_settings.json")))
-chosen.update(hour=args.hour, selector=args.selector, order=[FEATURES[j] for j in order], sizes=SIZES)
+chosen.update(lam0=args.lam0, hour=args.hour, selector=args.selector, order=[FEATURES[j] for j in order], sizes=SIZES)
 json.dump(chosen, open(out("chosen_settings.json"), "w"), indent=2)
