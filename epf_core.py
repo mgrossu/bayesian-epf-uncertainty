@@ -1,5 +1,5 @@
 """
-epf_core.py -- Bayesian machinery shared by the synthetic and real-data pipelines
+Bayesian processes shared by the synthetic and real-data pipelines
 ---------------------------------------------------------------------------------
 Conjugate Normal-Inverse-Gamma (NIG) linear regression:
 
@@ -15,23 +15,31 @@ The target is standardised inside each window by the caller; `predictive` maps
 the distributions back to the original price scale (so no Jacobian is needed).
 """
 import numpy as np
-from scipy.stats import t as student_t, norm
-from scipy.special import gammaln, logsumexp
 from scipy.optimize import brentq
+from scipy.special import gammaln, logsumexp
+from scipy.stats import norm, t as student_t
 
 
 def fit_nig(X, y, lam0=0.01, a0=1.0, b0=1.0):
     """Posterior of the NIG model (prior mean 0) and the log evidence."""
     n, p = X.shape
+
+    # Eqs. (10)–(11): solve for mu_n without forming the inverse of Lam_n.
     Lam_n = lam0 * np.eye(p) + X.T @ X
-    rhs = X.T @ y
-    mu_n = np.linalg.solve(Lam_n, rhs)                  # solve, not inv
+    Xty = X.T @ y
+    mu_n = np.linalg.solve(Lam_n, Xty)
     a_n = a0 + n / 2
-    b_n = b0 + 0.5 * (y @ y - mu_n @ rhs)
+    b_n = b0 + 0.5 * (y @ y - mu_n @ Xty)
+
+    # Eq. (17): compute the evidence in log space.
     logdet_0 = p * np.log(lam0)
     _, logdet_n = np.linalg.slogdet(Lam_n)
-    log_ev = (-0.5 * n * np.log(2 * np.pi) + 0.5 * (logdet_0 - logdet_n)
-              + a0 * np.log(b0) - a_n * np.log(b_n) + gammaln(a_n) - gammaln(a0))
+    log_ev = (
+        -0.5 * n * np.log(2 * np.pi)
+        + 0.5 * (logdet_0 - logdet_n)
+        + a0 * np.log(b0) - a_n * np.log(b_n)
+        + gammaln(a_n) - gammaln(a0)
+    )
     return dict(mu=mu_n, Lam=Lam_n, a=a_n, b=b_n, log_ev=log_ev)
 
 
@@ -43,35 +51,45 @@ def predictive(fit, x, y_mean=0.0, y_scale=1.0):
       plug_in Gaussian with plug-in posterior-mean variance  (layer 2)
       point   posterior-mean prediction  (layer 1)
     """
-    v = np.linalg.solve(fit["Lam"], x)
-    loc = x @ fit["mu"]
-    scale = np.sqrt(fit["b"] / fit["a"] * (1.0 + x @ v))
-    point = y_mean + y_scale * loc
-    ppd = student_t(df=2 * fit["a"], loc=point, scale=y_scale * scale)
-    plug = norm(point, y_scale * np.sqrt(fit["b"] / (fit["a"] - 1.0)))
-    return ppd, plug, point
+    a_n, b_n = fit["a"], fit["b"]
+    point = y_mean + y_scale * (x @ fit["mu"])
+
+    # Eq. (13): the plug-in Gaussian uses the posterior mean noise variance.
+    noise_variance = b_n / (a_n - 1.0)
+    plug_in = norm(loc=point, scale=y_scale * np.sqrt(noise_variance))
+
+    # Eq. (15): the Student-t scale is not its standard deviation.
+    leverage = x @ np.linalg.solve(fit["Lam"], x)
+    t_scale = np.sqrt(b_n / a_n * (1.0 + leverage))
+    ppd = student_t(df=2 * a_n, loc=point, scale=y_scale * t_scale)
+    return ppd, plug_in, point
 
 
 def tempered_logw(log_ev, eta):
-    """log of softmax(eta * log_ev), stable via logsumexp. eta=1: standard BMA."""
-    v = eta * np.asarray(log_ev, dtype=float)
-    return v - logsumexp(v)
+    """Log weights (Eq. 22): eta=0 gives equal weights, eta=1 standard BMA."""
+    log_scores = eta * np.asarray(log_ev, dtype=float)
+    return log_scores - logsumexp(log_scores)
 
 
 def mixture_cdf(v, comps, w):
-    return sum(wi * c.cdf(v) for wi, c in zip(w, comps))
+    """Evaluate the Layer 4 mixture CDF using normalised weights (Section 2.8)."""
+    return sum(weight * component.cdf(v) for weight, component in zip(w, comps))
 
 
 def mixture_ppf(q, comps, w):
     """Quantile of a mixture of frozen distributions (brentq, automatic bracket)."""
-    qs = [c.ppf(q) for c in comps]
-    lo, hi = min(qs), max(qs)          # F(lo) <= q <= F(hi) by construction
+    # Section 2.8: the component quantiles bracket the mixture quantile.
+    quantiles = [component.ppf(q) for component in comps]
+    lo, hi = min(quantiles), max(quantiles)
     if hi - lo < 1e-12:
         return lo
-    f = lambda v: mixture_cdf(v, comps, w) - q
-    f_lo, f_hi = f(lo), f(hi)
-    if f_lo >= 0:                      # one model carries ~all weight
+
+    def cdf_error(v):
+        return mixture_cdf(v, comps, w) - q
+
+    # Rounding can put the root at an endpoint when one model dominates.
+    if cdf_error(lo) >= 0:
         return lo
-    if f_hi <= 0:
+    if cdf_error(hi) <= 0:
         return hi
-    return brentq(f, lo, hi, xtol=1e-9)
+    return brentq(cdf_error, lo, hi, xtol=1e-9)

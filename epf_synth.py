@@ -1,18 +1,7 @@
-"""
-epf_synth.py -- synthetic data from a mixture of three linear models
-----------------------------------------------------------------------
-At every time step ONE component generates the observation. Which one is random,
-with probabilities (the generating weights) that move smoothly and periodically
-over time, so each component is "the most true" in a different period:
+"""Synthetic mixture of three linear regressions (Section 2.3).
 
-    w_k(t)  proportional to  exp( kappa * cos( 2 pi (t - c_k) / period ) )
-
-The components use different predictors and have different noise levels, so some
-periods have broad predictive distributions and others narrow ones. The candidate
-models fitted later have the same structure as the components (intercept + one
-predictor), but no single candidate is the generating process: that is a
-mixture. The Bayesian model average is therefore a realistic model to try BMA
-on, not the exact generating model.
+One component generates each observation. The generating probabilities vary
+periodically and are distinct from the BMA weights estimated from past data.
 """
 import numpy as np
 
@@ -23,17 +12,32 @@ COMPONENTS = [
 ]
 
 
+def _generating_weights(t, period, kappa):
+    """Return one row of component probabilities per time step (Eq. 2)."""
+    K = len(COMPONENTS)
+    centres = period * np.arange(K) / K
+    phase = 2 * np.pi * (t[:, None] - centres) / period
+    raw = np.exp(kappa * np.cos(phase))
+    return raw / raw.sum(axis=1, keepdims=True)
+
+
 def generate(n=1200, period=400.0, kappa=3.0, seed=7):
+    """Generate predictors X, observations y and the underlying mixture (z, W)."""
     rng = np.random.default_rng(seed)
     K = len(COMPONENTS)
+    # Published results use t=0,...,n-1 for the phase, not 1,...,n as in the text.
     t = np.arange(n)
-    X = rng.normal(size=(n, K))                      # three independent predictors
-    centres = period * np.arange(K) / K
-    raw = np.exp(kappa * np.cos(2 * np.pi * (t[:, None] - centres[None, :]) / period))
-    W = raw / raw.sum(axis=1, keepdims=True)         # generating weights
-    z = np.array([rng.choice(K, p=W[i]) for i in t])  # active component per step
+    W = _generating_weights(t, period, kappa)
+
+    # Keep the seeded draw order: all predictors, all component choices, then noise.
+    X = rng.normal(size=(n, K))
+    z = np.array([rng.choice(K, p=weights) for weights in W])
+
+    # Eq. (1): only the selected component contributes to each observation.
     y = np.empty(n)
     for i in t:
-        c = COMPONENTS[z[i]]
-        y[i] = c["intercept"] + c["beta"] * X[i, c["feat"]] + c["sigma"] * rng.normal()
+        component = COMPONENTS[z[i]]
+        predictor = X[i, component["feat"]]
+        mean = component["intercept"] + component["beta"] * predictor
+        y[i] = mean + component["sigma"] * rng.normal()
     return dict(X=X, y=y, z=z, W=W, components=COMPONENTS, t=t)

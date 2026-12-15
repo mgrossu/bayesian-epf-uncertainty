@@ -1,4 +1,5 @@
-# Versions used for the thesis results (Python 3.13.15)
+# Verified reproduction environment (Python 3.13.15).
+# Original figure metadata reports Matplotlib 3.11.2; see README for typography.
 numpy==2.5.3
 scipy==1.18.0
 pandas==3.0.5
